@@ -1,55 +1,91 @@
 # Reinforcement Learning for Multi-Robot Task Allocation (MRTA)
 
-Dự án RL ứng dụng cho bài toán phân công nhiệm vụ đa robot trong kho vận, không mô phỏng Gazebo.
+Dự án Reinforcement Learning (RL) ứng dụng cho bài toán **phân công nhiệm vụ đa robot (Multi-Robot Task Allocation - MRTA)** trong kho vận, tập trung vào **tầng ra quyết định cấp cao**, **không sử dụng mô phỏng vật lý (Gazebo)**.
 
-## Chức năng của hệ thống
-Hệ thống này mô phỏng tầng ra quyết định cấp cao cho đội robot trong kho: tại mỗi thời điểm, chọn robot nào nhận job nào để tối ưu vận hành toàn cục.  
-Mục tiêu thực tế:
-- tăng năng suất hoàn thành job (throughput),
-- giảm trễ deadline (tardiness),
-- giảm lãng phí tài nguyên (robot idle, di chuyển không cần thiết),
-- tạo chính sách phân công có thể tái dùng cho các bài toán fleet orchestration/WES.
+---
 
-Nói ngắn gọn, đây là một framework để đánh giá và huấn luyện policy phân công task đa robot trước khi tích hợp vào hệ thống vận hành thật.
+## 1. Mục tiêu và phạm vi dự án
 
-## Giới thiệu nhanh về PPO và chiến lược so sánh
-`PPO (Proximal Policy Optimization)` là thuật toán policy-gradient tối ưu trực tiếp policy `pi(a|s)` (xác suất chọn action khi biết state).  
-Điểm mạnh của PPO là dùng cơ chế **clipped objective** để giới hạn mức thay đổi policy mỗi lần cập nhật, nhờ đó train ổn định hơn REINFORCE/policy gradient cơ bản.
+Hệ thống mô phỏng tầng **decision-making** cho một đội robot trong kho: tại mỗi thời điểm, quyết định **robot nào nhận job nào** nhằm tối ưu hiệu quả vận hành toàn cục.
+
+Các mục tiêu thực tế:
+- Tăng **throughput** (số job hoàn thành theo thời gian),
+- Giảm **deadline tardiness** (đặc biệt là tail delay),
+- Giảm lãng phí tài nguyên (robot idle, di chuyển không cần thiết),
+- Học ra **policy phân công task** có thể tái sử dụng cho các bài toán **fleet orchestration / WES**.
+
+---
+
+## 2. PPO và chiến lược đánh giá
+
+### 2.1 Thuật toán Reinforcement Learning
+
+Dự án sử dụng **Proximal Policy Optimization (PPO)** - một thuật toán **policy-gradient** tối ưu trực tiếp policy:
+
+\[
+\pi(a \mid s)
+\]
+
+Điểm mạnh của PPO:
+- Sử dụng **clipped objective** để giới hạn mức thay đổi policy mỗi lần update,
+- Train ổn định hơn so với REINFORCE / vanilla policy gradient,
+- Phù hợp với môi trường stochastic và action space rời rạc tương đối lớn.
 
 Trong dự án này:
-- Input của policy: vector trạng thái hệ thống (robot state + top-K job + global signals).
-- Output của policy: phân phối xác suất trên action rời rạc `N*K + 1` (gán robot-job hoặc NO-OP).
-- Mục tiêu tối ưu: tổng reward kỳ vọng, trong đó reward phản ánh trực tiếp KPI vận hành (done, lateness, distance, congestion).
+- **Input policy**: vector trạng thái hệ thống (robot state + top-K job + global signals),
+- **Output policy**: phân phối xác suất trên action rời rạc `N*K + 1`  
+  (gán robot-job hoặc `NO-OP`),
+- **Objective**: tối đa tổng reward kỳ vọng, trong đó reward phản ánh trực tiếp các **KPI vận hành** (job done, lateness, distance, congestion).
 
-Lý do chọn PPO cho bài toán MRTA:
-- ổn định khi môi trường stochastic,
-- xử lý action space rời rạc tương đối lớn,
-- đuọc hiện thực sẵn trong `Stable-Baselines3`.
+Thuật toán được hiện thực bằng thư viện **Stable-Baselines3**, không cần implement PPO từ đầu.
 
-Để đánh giá, PPO được so sánh với các heuristic chuẩn:
-- `NA (Nearest-Available)`: robot rảnh gần pickup nhất.
-- `EDF (Earliest Deadline First)`: ưu tiên job có deadline sớm nhất.
+---
 
-So sánh được thực hiện trên cùng môi trường, cùng tập seeds, và cùng bộ metrics vận hành để kiểm tra: RL có mang lại lợi ích thực tế hơn rule-based hay không, và trong điều kiện nào.
+### 2.2 Baseline để so sánh
 
-## Tính năng
-- Môi trường `Gymnasium` dạng event-driven cho MRTA.
-- Huấn luyện PPO bằng `Stable-Baselines3`.
-- Baseline heuristic:
-  - Nearest-Available (NA)
-  - Earliest Deadline First (EDF)
-- Đánh giá với nhiều random seeds và thống kê `mean ± std`.
-- Vẽ biểu đồ so sánh các phương pháp.
+PPO được so sánh với các heuristic chuẩn, phổ biến trong thực tế:
 
-## Cấu trúc
-- `envs/`: môi trường warehouse MRTA
-- `baselines/`: heuristic baselines
-- `train/`: huấn luyện + đánh giá + tổng hợp metrics
-- `viz/`: biểu đồ tổng kết
-- `results/`: output CSV, model, plots
-- `scripts/`: script chạy nhanh
+- **NA (Nearest-Available)**: robot rảnh gần pickup nhất nhận job,
+- **EDF (Earliest Deadline First)**: ưu tiên job có deadline sớm nhất.
 
-## Cài đặt
+Tất cả phương pháp được:
+- chạy trên **cùng môi trường**,
+- cùng **random seeds**,
+- đánh giá bằng **cùng bộ metrics vận hành**,
+
+nhằm trả lời câu hỏi cốt lõi:  
+**RL có mang lại lợi ích thực tế hơn rule-based hay không, và trong điều kiện KPI nào?**
+
+---
+
+## 3. Tính năng chính
+
+- Môi trường **Gymnasium** dạng **event-driven** cho MRTA,
+- Huấn luyện PPO bằng **Stable-Baselines3**,
+- Heuristic baselines: NA, EDF,
+- Đánh giá với nhiều random seeds, thống kê `mean ± std`,
+- Grid-tuning reward parameters,
+- Vẽ biểu đồ và tổng hợp kết quả tự động.
+
+---
+
+## 4. Cấu trúc thư mục
+
+```text
+envs/       # Môi trường warehouse MRTA
+baselines/  # Heuristic baselines (NA, EDF)
+train/      # Huấn luyện, đánh giá, tổng hợp metrics
+viz/        # Vẽ biểu đồ và so sánh
+results/    # CSV, model, plots theo từng run
+scripts/    # Script chạy nhanh / grid tune
+```
+
+---
+
+## 5. Cài đặt và chạy
+
+### 5.1 Cài đặt môi trường
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -57,36 +93,52 @@ pip install -U pip
 pip install -r requirements.txt
 ```
 
-## Chạy nhanh
+### 5.2 Chạy nhanh
+
 ```bash
 bash scripts/run_quickstart.sh
 ```
-Hoặc đặt tên run để dễ theo dõi:
+
+Hoặc đặt tên run:
+
 ```bash
 bash scripts/run_quickstart.sh exp1
 ```
-Mỗi lần chạy sẽ lưu ở `results/runs/<run_id>/` và không ghi đè run trước.
 
-## Tune nhiều cấu hình tự động
+Mỗi run được lưu riêng tại `results/runs/<run_id>/`, không ghi đè.
+
+---
+
+## 6. Grid tuning tự động
+
 ```bash
 bash scripts/tune_grid.sh
 ```
+
 Tùy chọn:
+
 ```bash
 bash scripts/tune_grid.sh 80000 20
 ```
+
 - Tham số 1: `timesteps`
 - Tham số 2: `episodes`
-- Có thể set biến môi trường trước khi chạy:
-  - `N_ENVS` (mặc định 4)
-  - `SEEDS` (mặc định `"0 1 2 3 4"`)
-  - `BASE_TAG` (prefix tên run)
-- Script sẽ tự tạo thêm file tổng hợp:
-  - `results/runs/<BASE_TAG>_summary.csv`
-  - Đồng thời in ra best run theo throughput / mean tardiness / p95 tardiness.
 
-## Chạy đầy đủ
-Huấn luyện PPO:
+Biến môi trường:
+- `N_ENVS` (mặc định 4)
+- `SEEDS` (mặc định `"0 1 2 3 4"`)
+- `BASE_TAG` (prefix tên run)
+
+Script tự sinh:
+- `results/runs/<BASE_TAG>_summary.csv`
+- Best run theo `throughput` / `mean tardiness` / `p95 tardiness`
+
+---
+
+## 7. Huấn luyện và đánh giá đầy đủ
+
+### Huấn luyện PPO
+
 ```bash
 python -m train.train_ppo \
   --total-timesteps 200000 \
@@ -97,7 +149,8 @@ python -m train.train_ppo \
   --gamma-congestion 0.03
 ```
 
-Đánh giá PPO + baselines:
+### Đánh giá PPO + baselines
+
 ```bash
 python -m train.evaluate \
   --episodes 30 \
@@ -109,46 +162,81 @@ python -m train.evaluate \
   --gamma-congestion 0.03
 ```
 
-Vẽ biểu đồ:
+### Vẽ biểu đồ
+
 ```bash
 python -m viz.plot_results \
   --csv results/runs/exp_full/metrics.csv \
   --out results/runs/exp_full/summary.png
 ```
 
-## Metrics được báo cáo
-- `Throughput (jobs / 1000 time units)`:
-  - Số job hoàn thành chuẩn hóa theo 1000 đơn vị thời gian mô phỏng.
-  - Cao hơn là tốt hơn.
-- `Mean tardiness`:
-  - Trung bình độ trễ deadline trên các job đã hoàn thành: `max(0, completed_at - deadline)`.
-  - Thấp hơn là tốt hơn.
-- `P95 tardiness`:
-  - Phân vị 95% của tardiness (đo tail delay, phản ánh trường hợp xấu).
-  - Thấp hơn là tốt hơn, rất quan trọng cho SLA.
-- `Average travel distance per job`:
-  - Quãng đường trung bình robot di chuyển để hoàn thành một job.
-  - Thấp hơn thường tốt hơn (tiết kiệm năng lượng, giảm hao mòn), nhưng có thể trade-off với throughput.
-- `Congestion rate`:
-  - Proxy mật độ robot tại các điểm pickup (xấp xỉ, không phải va chạm vật lý thật).
-  - Thấp hơn là tốt hơn.
-- `Robot utilization (%)`:
-  - Tỷ lệ thời gian robot ở trạng thái bận so với tổng thời gian khả dụng.
-  - Cao hơn thường tốt hơn, nhưng quá cao có thể đi kèm tăng tardiness nếu quá tải.
+### Backfill metric dẫn xuất (không cần chạy lại)
 
-Cách đọc kết quả nhanh:
-- Nếu mục tiêu là năng suất: ưu tiên `throughput`, vẫn kiểm tra `p95 tardiness` để tránh tail delay quá xấu.
-- Nếu mục tiêu là đúng hạn/SLA: ưu tiên `mean tardiness` và `p95 tardiness`, chấp nhận giảm một phần throughput.
+```bash
+.venv/bin/python -m train.backfill_distance_metric \
+  --glob "results/runs/*/metrics*.csv"
+```
 
-## Tham số đã tune và ý nghĩa
-- `alpha-lateness`: trọng số phạt trễ deadline.
-  - Tăng `alpha` => policy ưu tiên đúng hạn hơn, thường giảm throughput.
-- `beta-distance`: trọng số phạt quãng đường di chuyển.
-  - Tăng `beta` => giảm xu hướng nhận job xa, có thể giảm jobs hoàn thành.
-- `gamma-congestion`: trọng số phạt congestion proxy.
-  - Tăng `gamma` => tránh dồn robot vào cùng vùng; trong các run hiện tại chỉ số congestion chưa phân biệt mạnh.
+---
 
-## Kết quả tune đã đạt được
+## 8. Metrics được báo cáo
+
+- **Throughput** (`jobs / 1000 time units`)
+- **Mean tardiness**
+- **P95 tardiness** (tail delay, quan trọng cho SLA)
+- **Average travel distance per job**
+- **Distance per time unit**
+
+\[
+\frac{\text{avg\_dist/job} \times \text{jobs\_done}}{\text{sim\_time}}
+\]
+
+- **Congestion rate** (proxy mật độ robot tại pickup)
+- **Robot utilization (%)**
+
+\[
+100 \times \frac{\text{total busy time}}{n_{\text{robots}} \times \text{sim time}}
+\]
+
+---
+
+## 9. Ý nghĩa tham số reward
+
+- `alpha-lateness`: phạt trễ deadline  
+  tăng `alpha` -> ưu tiên SLA hơn, throughput thường giảm
+
+- `beta-distance`: phạt quãng đường  
+  tăng `beta` -> hạn chế nhận job xa
+
+- `gamma-congestion`: phạt congestion proxy  
+  tăng `gamma` -> tránh dồn robot vào cùng vùng
+
+---
+
+## 10. Key Findings (Kết quả chính)
+
+PPO thể hiện trade-off rõ ràng giữa throughput và tardiness:
+
+- Reward nhẹ -> throughput cao nhưng trễ nhiều,
+- Reward mạnh -> trễ giảm mạnh nhưng throughput giảm.
+
+So với NA:
+- PPO giảm mean tardiness ~52%,
+- giảm P95 tardiness ~41%,
+- đổi lại throughput giảm ~12-13% và distance tăng.
+
+So với EDF:
+- PPO gần như gấp đôi throughput,
+- đồng thời có tardiness tốt hơn.
+
+Diễn giải theo KPI:
+- Nếu KPI ưu tiên SLA / deadline -> PPO là lựa chọn tốt hơn.
+- Nếu KPI ưu tiên throughput tuyệt đối -> NA có thể phù hợp hơn.
+
+---
+
+## 11. Kết quả tune chi tiết
+
 Nguồn: `results/runs/deadline_balance_v1_summary.csv`
 
 | config | throughput | mean tardiness | p95 tardiness | avg dist/job | utilization |
@@ -169,48 +257,38 @@ Nguồn: `results/runs/balance_v2_summary.csv`
 | `a0.10 b0.05 g0.05` | 11.25 | 82.35 | 341.22 | 26.39 | 4.95 |
 | `a0.11 b0.05 g0.05` | 12.16 | 129.78 | 463.51 | 26.69 | 5.40 |
 
-## Nhận xét
-- Các kết quả thể hiện trade-off rõ ràng giữa `throughput` và `tardiness`:
-  - penalty nhẹ (`alpha/beta` thấp) => throughput cao nhưng trễ nhiều.
-  - penalty mạnh (`alpha/beta/gamma` cao) => trễ giảm mạnh nhưng throughput giảm.
-- Cấu hình nên dùng tùy KPI:
-  - Ưu tiên deadline: `a0.09 b0.05 g0.03` (mean/p95 tardiness tốt nhất trong các run đã thử).
-  - Ưu tiên cân bằng deadline + năng suất: `a0.08 b0.05 g0.03`.
-  - Ưu tiên throughput: `a0.05 b0.02 g0.03`.
-- `congestion_rate` hiện gần 0 ở hầu hết run, cần cải tiến proxy nếu muốn coi congestion là KPI chính.
+---
 
-## Thử nghiệm và kết quả cuối
-### Thiết lập thí nghiệm
-- Train: PPO trên CPU, nhiều cấu hình reward (`alpha`, `beta`, `gamma`).
-- Evaluate: so sánh `PPO` với `NA` và `EDF`.
-- Mỗi run lưu riêng trong `results/runs/<run_id>/` để không ghi đè.
+## 12. Kết quả đánh giá cuối (ổn định)
 
-### Đợt tune 1: `deadline_balance_v1`
-- Mục tiêu: khảo sát trade-off rộng từ throughput-first đến deadline-first.
-- Kết quả:
-  - Throughput cao nhất: `a0.05 b0.02 g0.03` (`15.17`)
-  - Deadline tốt nhất: `a0.10 b0.04 g0.05` (`mean tardiness 24.20`, `p95 96.24`)
+Thiết lập: `episodes=50`, `seeds=0..9`
 
-### Đợt tune 2: `balance_v2`
-- Mục tiêu: tune tập trung quanh vùng cấu hình tốt.
-- Kết quả:
-  - Deadline tốt nhất: `a0.09 b0.05 g0.03` (`mean 5.53`, `p95 25.80`, throughput `7.07`)
-  - Cân bằng tốt: `a0.08 b0.05 g0.03` (throughput cao hơn, tardiness vẫn giảm mạnh)
+| Method | Throughput | Mean tardiness | P95 tardiness | Avg dist/job | Dist/time | Utilization |
+|---|---:|---:|---:|---:|---:|---:|
+| PPO | 10.214 | 56.968 | 228.905 | 26.556 | 0.271 | 4.521 |
+| NA  | 11.690 | 118.846 | 388.143 | 16.738 | 0.198 | 3.300 |
+| EDF | 5.138  | 108.290 | 318.446 | 18.470 | 0.096 | 1.601 |
 
-### Đánh giá cuối (ổn định hơn)
-Nguồn: `results/runs/balance_v2_a0p08_b0p05_g0p03/metrics_eval50.csv`  
-Thiết lập: `episodes=50`, `seeds=0..9`.
+---
 
-| Method | Throughput | Mean tardiness | P95 tardiness | Avg dist/job | Utilization |
-|---|---:|---:|---:|---:|---:|
-| PPO | 10.214 | 56.968 | 228.905 | 26.556 | 4.521 |
-| NA  | 11.690 | 118.846 | 388.143 | 16.738 | 3.300 |
-| EDF | 5.138  | 108.290 | 318.446 | 18.470 | 1.601 |
+## 13. Limitations và Future Work
 
-### Kết luận thực nghiệm
-- So với `NA`, PPO giảm trễ rõ rệt:
-  - Mean tardiness giảm khoảng `52%`.
-  - P95 tardiness giảm khoảng `41%`.
-- So với `EDF`, PPO gần như gấp đôi throughput và vẫn có tardiness tốt hơn.
-- Đổi lại, PPO vẫn có `avg_distance_per_job` cao hơn heuristic.
-- Cấu hình đề xuất cho triển khai/báo cáo: `a0.08 b0.05 g0.03` (cân bằng tốt giữa năng suất và độ đúng hạn).
+### Limitations
+
+- Congestion proxy hiện còn yếu, chưa tạo signal phân biệt mạnh.
+- Distance của PPO cao hơn heuristic do policy ưu tiên giảm tail tardiness.
+
+### Future Work
+
+- Thiết kế congestion metric mạnh hơn (density / edge-load / bottleneck),
+- Thêm battery-aware scheduling,
+- Hierarchical RL (dispatch + routing),
+- Multi-objective optimization theo KPI.
+
+---
+
+## 14. Kết luận
+
+Dự án cho thấy Reinforcement Learning (PPO) có thể mang lại lợi ích thực tế rõ ràng cho bài toán MRTA ở tầng ra quyết định cấp cao, ngay cả khi không mô phỏng vật lý.
+
+Kết quả cho thấy RL không thay thế heuristic trong mọi KPI, nhưng là công cụ mạnh khi hệ thống cần cân bằng năng suất và SLA, đặc biệt trong môi trường động và nhiều tương tác.

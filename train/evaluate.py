@@ -19,6 +19,7 @@ KEY_METRICS = [
     "mean_tardiness",
     "p95_tardiness",
     "avg_distance_per_job",
+    "distance_per_time_unit",
     "congestion_rate",
     "robot_utilization",
     "jobs_done",
@@ -110,7 +111,13 @@ def main() -> None:
                     "seed": seed,
                     "episode": ep,
                 }
+                # Derived metric: total traveled distance normalized by simulation time.
+                row["distance_per_time_unit"] = float(
+                    metrics["avg_distance_per_job"] * metrics["jobs_done"] / max(1e-6, metrics["sim_time"])
+                )
                 for key in KEY_METRICS:
+                    if key == "distance_per_time_unit":
+                        continue
                     row[key] = float(metrics[key])
                 raw_rows.append(row)
 

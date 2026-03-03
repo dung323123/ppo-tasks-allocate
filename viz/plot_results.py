@@ -35,7 +35,8 @@ def main() -> None:
         print(f"Plot path exists; writing to {out_path} instead.")
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
-    df = pd.read_csv(args.csv)
+    # Keep literal method label "NA" instead of parsing it as missing value.
+    df = pd.read_csv(args.csv, keep_default_na=False)
     if "method" not in df.columns:
         raise ValueError(f"CSV {args.csv} must contain a 'method' column")
 
