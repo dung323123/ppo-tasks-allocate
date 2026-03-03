@@ -7,6 +7,8 @@ import os
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from train.path_utils import resolve_non_overwrite_path
+
 
 PLOT_METRICS = [
     ("throughput_per_1000", True),
@@ -22,12 +24,16 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Plot MRTA evaluation metrics")
     parser.add_argument("--csv", type=str, default="results/metrics.csv")
     parser.add_argument("--out", type=str, default="results/summary.png")
+    parser.add_argument("--allow-overwrite", action="store_true")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    out_path = resolve_non_overwrite_path(args.out, allow_overwrite=args.allow_overwrite)
+    if out_path != args.out:
+        print(f"Plot path exists; writing to {out_path} instead.")
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
     df = pd.read_csv(args.csv)
     if "method" not in df.columns:
@@ -68,8 +74,8 @@ def main() -> None:
 
     fig.suptitle("MRTA: PPO vs Heuristic Baselines", fontsize=14)
     fig.tight_layout()
-    fig.savefig(args.out, dpi=150)
-    print(f"Saved plot to {args.out}")
+    fig.savefig(out_path, dpi=150)
+    print(f"Saved plot to {out_path}")
 
 
 if __name__ == "__main__":

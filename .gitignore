@@ -1,7 +1,7 @@
 __pycache__/
 *.py[cod]
 .venv/
-results/*.zip
-results/*.png
-results/*.csv
+results/**/*.zip
+results/**/*.png
+results/**/*.csv
 results/tb/

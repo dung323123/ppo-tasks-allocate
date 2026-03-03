@@ -117,7 +117,8 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         lateness_sum = 0.0
         distance_sum = 0.0
 
-        # Complete robot jobs.
+        # 1) Finalize every robot whose service time has finished at current_time.
+        #    Completing a job yields +1 and applies lateness penalty.
         for rid in range(self.n_robots):
             jid = int(self.robots_current_job[rid])
             if jid < 0:
@@ -135,7 +136,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
                 self.robots_current_job[rid] = -1
                 self.robots_pos[rid, :] = np.array(job.dropoff, dtype=np.int32)
 
-        # Release jobs.
+        # 2) Refresh waiting queue with jobs that are already released.
         self.pending_job_ids = [
             j.job_id
             for j in self.jobs
@@ -145,6 +146,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         return reward, jobs_done, lateness_sum, distance_sum
 
     def _next_event_time(self) -> float | None:
+        # Event-driven clock: jump to the nearest job release or robot completion.
         next_release = min(
             (j.release_time for j in self.jobs if (not j.done) and (not j.assigned) and j.release_time > self.current_time + 1e-8),
             default=None,
@@ -161,6 +163,8 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         return min(next_release, next_robot_free)
 
     def _congestion_proxy(self, candidate_pickup: tuple[int, int] | None = None) -> float:
+        # Simple density proxy: fraction of robot-job pickup pairs within a short radius.
+        # This is intentionally lightweight (no physical collision simulation).
         points: list[tuple[int, int]] = []
         for rid in range(self.n_robots):
             jid = int(self.robots_current_job[rid])
@@ -183,6 +187,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         return float(self.robots_available_at[rid]) <= self.current_time + 1e-8 and int(self.robots_current_job[rid]) < 0
 
     def _rank_jobs(self) -> list[int]:
+        # Smaller slack is more urgent; then prefer longer-waiting and higher-priority jobs.
         available = []
         for jid in self.pending_job_ids:
             job = self.jobs[jid]
@@ -197,6 +202,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         return ranked[: self.top_k_jobs]
 
     def _decode_action(self, action: int) -> tuple[int | None, int | None]:
+        # Flat action index -> (robot_id, ranked_job_slot), with the last action as NO-OP.
         noop = self.n_robots * self.top_k_jobs
         if action == noop:
             return None, None
@@ -253,6 +259,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         g = max(1.0, self.grid_size - 1)
         h = max(1.0, self.horizon)
 
+        # Robot block: [x, y, time_to_available, busy_flag] per robot.
         for rid in range(self.n_robots):
             x, y = self.robots_pos[rid]
             avail_in = max(0.0, float(self.robots_available_at[rid]) - self.current_time)
@@ -269,6 +276,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
             idx += 4
 
         top_jobs = self._top_k_job_ids()
+        # Job block: top-K waiting jobs sorted by urgency (slack/priority/waiting).
         for slot in range(self.top_k_jobs):
             if slot >= len(top_jobs):
                 idx += 8
@@ -294,6 +302,7 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
 
         busy_ratio = float(np.mean(self.robots_current_job >= 0))
         waiting_ratio = float(len(self.pending_job_ids) / max(1, self.n_jobs_total))
+        # Global block: simulation time, busy ratio, waiting ratio, congestion proxy.
         obs[idx : idx + 4] = np.array(
             [
                 2.0 * (self.current_time / h) - 1.0,
@@ -331,8 +340,10 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
 
     def step(self, action: int):
         self.decision_count += 1
+        # Small per-step penalty discourages excessive NO-OP behavior.
         reward = -self.step_penalty
 
+        # Apply all pending events at current_time before interpreting the new decision.
         done_r, done_jobs, late_sum, dist_sum = self._sync_events_at_current_time()
         reward += done_r
 
@@ -357,6 +368,8 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
                 if job.assigned or job.done:
                     reward -= self.invalid_action_penalty
                 else:
+                    # Assignment cost model:
+                    # robot -> pickup + pickup -> dropoff, then robot stays busy for that duration.
                     robot_pos = (int(self.robots_pos[rid, 0]), int(self.robots_pos[rid, 1]))
                     d1 = self._dist(robot_pos, job.pickup)
                     d2 = self._dist(job.pickup, job.dropoff)
@@ -371,11 +384,12 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
                     self.robots_current_job[rid] = jid
                     self.robots_available_at[rid] = self.current_time + travel
 
+                    # Immediate shaping terms for assignment quality.
                     reward -= self.beta_distance * (d1 + d2)
                     reward -= self.gamma_congestion * congestion
                     assigned = True
 
-        # If no useful assignment, jump to next event.
+        # If no assignment was made, advance time to the next event to avoid idle micro-steps.
         if not assigned:
             nxt = self._next_event_time()
             if nxt is not None:
@@ -394,11 +408,13 @@ class MRTAEnv(gym.Env[np.ndarray, int]):
         if self._all_done():
             terminated = True
         elif self.current_time >= self.horizon and np.all(self.robots_current_job < 0):
+            # Stop only when horizon is reached and no robot is still executing a job.
             terminated = True
 
         if self.decision_count >= self.max_decisions:
             truncated = True
 
+        # Return both episode-level KPIs and per-step debug counters.
         info = self._gather_metrics()
         info.update(
             {

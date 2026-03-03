@@ -9,6 +9,7 @@ from stable_baselines3 import PPO
 
 from baselines.heuristics import rollout_heuristic
 from train.common import EnvConfig, make_env
+from train.path_utils import resolve_non_overwrite_path
 
 METHODS = ("ppo", "na", "edf")
 
@@ -32,6 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     parser.add_argument("--methods", type=str, nargs="+", default=list(METHODS))
     parser.add_argument("--out-csv", type=str, default="results/metrics.csv")
+    parser.add_argument("--allow-overwrite", action="store_true")
 
     parser.add_argument("--grid-size", type=int, default=20)
     parser.add_argument("--n-robots", type=int, default=6)
@@ -39,6 +41,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-jobs-total", type=int, default=80)
     parser.add_argument("--horizon", type=float, default=1000.0)
     parser.add_argument("--max-decisions", type=int, default=5000)
+    parser.add_argument("--alpha-lateness", type=float, default=0.05)
+    parser.add_argument("--beta-distance", type=float, default=0.02)
+    parser.add_argument("--gamma-congestion", type=float, default=0.03)
     return parser.parse_args()
 
 
@@ -48,6 +53,7 @@ def eval_ppo_episode(model: PPO, env_seed: int, cfg: EnvConfig) -> dict[str, flo
     terminated = False
     truncated = False
 
+    # Deterministic rollout for fair PPO-vs-heuristic comparison.
     while not (terminated or truncated):
         action, _ = model.predict(obs, deterministic=True)
         obs, _, terminated, truncated, info = env.step(int(action))
@@ -67,6 +73,9 @@ def main() -> None:
         n_jobs_total=args.n_jobs_total,
         horizon=args.horizon,
         max_decisions=args.max_decisions,
+        alpha_lateness=args.alpha_lateness,
+        beta_distance=args.beta_distance,
+        gamma_congestion=args.gamma_congestion,
     )
 
     selected = [m.lower() for m in args.methods]
@@ -80,9 +89,12 @@ def main() -> None:
 
     raw_rows: list[dict[str, float | int | str]] = []
 
+    # Evaluate every method on the same set of generated scenarios.
+    # Same eval_seed => same environment randomness for fair comparison.
     for method in selected:
         for seed in args.seeds:
             for ep in range(args.episodes):
+                # Keep deterministic episode IDs per (seed, episode) across all methods.
                 eval_seed = int(seed * 10_000 + ep)
                 if method == "ppo":
                     assert model is not None
@@ -102,21 +114,30 @@ def main() -> None:
                     row[key] = float(metrics[key])
                 raw_rows.append(row)
 
+    out_csv = resolve_non_overwrite_path(args.out_csv, allow_overwrite=args.allow_overwrite)
+    if out_csv != args.out_csv:
+        print(f"Summary path exists; writing to {out_csv} instead.")
+
     raw_df = pd.DataFrame(raw_rows)
-    raw_path = args.out_csv.replace(".csv", "_raw.csv")
+    raw_path = out_csv.replace(".csv", "_raw.csv")
     raw_df.to_csv(raw_path, index=False)
 
     stats = defaultdict(dict)
+    # Aggregate metrics across seeds x episodes for each method.
     for method, grp in raw_df.groupby("method"):
         for key in KEY_METRICS:
             stats[method][f"{key}_mean"] = float(grp[key].mean())
             stats[method][f"{key}_std"] = float(grp[key].std(ddof=0))
 
     summary_df = pd.DataFrame.from_dict(stats, orient="index").reset_index(names=["method"])
-    summary_df.to_csv(args.out_csv, index=False)
+    # Fixed ordering keeps table/plots stable between runs.
+    method_order = {"PPO": 0, "NA": 1, "EDF": 2}
+    summary_df["method_order"] = summary_df["method"].map(method_order).fillna(999)
+    summary_df = summary_df.sort_values("method_order").drop(columns=["method_order"])
+    summary_df.to_csv(out_csv, index=False)
 
     print(f"Saved raw metrics: {raw_path}")
-    print(f"Saved summary metrics: {args.out_csv}")
+    print(f"Saved summary metrics: {out_csv}")
     print(summary_df.to_string(index=False))
 
 

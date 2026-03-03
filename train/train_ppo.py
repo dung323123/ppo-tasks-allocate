@@ -9,6 +9,7 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.monitor import Monitor
 
 from train.common import EnvConfig, make_env
+from train.path_utils import resolve_non_overwrite_model_base
 
 
 def parse_args() -> argparse.Namespace:
@@ -18,6 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--model-path", type=str, default="results/ppo_mrta")
     parser.add_argument("--log-dir", type=str, default="results/tb")
+    parser.add_argument("--allow-overwrite", action="store_true")
 
     parser.add_argument("--grid-size", type=int, default=20)
     parser.add_argument("--n-robots", type=int, default=6)
@@ -25,6 +27,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-jobs-total", type=int, default=80)
     parser.add_argument("--horizon", type=float, default=1000.0)
     parser.add_argument("--max-decisions", type=int, default=5000)
+    parser.add_argument("--alpha-lateness", type=float, default=0.05)
+    parser.add_argument("--beta-distance", type=float, default=0.02)
+    parser.add_argument("--gamma-congestion", type=float, default=0.03)
     return parser.parse_args()
 
 
@@ -40,6 +45,9 @@ def main() -> None:
         n_jobs_total=args.n_jobs_total,
         horizon=args.horizon,
         max_decisions=args.max_decisions,
+        alpha_lateness=args.alpha_lateness,
+        beta_distance=args.beta_distance,
+        gamma_congestion=args.gamma_congestion,
     )
 
     def env_fn():
@@ -79,10 +87,15 @@ def main() -> None:
     )
 
     model.learn(total_timesteps=args.total_timesteps, progress_bar=enable_progress_bar)
-    model.save(args.model_path)
+    resolved_model_path = resolve_non_overwrite_model_base(
+        args.model_path, allow_overwrite=args.allow_overwrite
+    )
+    if resolved_model_path != args.model_path:
+        print(f"Model path exists; saving to {resolved_model_path}.zip instead.")
+    model.save(resolved_model_path)
 
     vec_env.close()
-    print(f"Saved model to {args.model_path}.zip")
+    print(f"Saved model to {resolved_model_path}.zip")
 
 
 if __name__ == "__main__":
